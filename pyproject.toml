@@ -1,0 +1,29 @@
+[project]
+name = "ai-engineer-course"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Stanislav Emelyanov", email = "s.emelyanov@inforion.ru" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "faiss-cpu>=1.16.0",
+    "numpy>=2.5.5",
+    "pypdf>=7.1.1",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.15.0",
+]
+
+[tool.uv]
+# Виртуальный проект: uv не собирает и не ставит сам пакет, только зависимости.
+package = false
+
+# torch берём из CPU-сборки PyTorch, остальные пакеты остаются с PyPI.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
