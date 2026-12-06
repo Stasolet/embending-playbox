@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "faiss-cpu>=1.16.0",
+    "ipykernel>=7.4.0",
     "loguru>=0.8.0",
     "numpy>=2.5.5",
     "pypdf>=7.1.1",
@@ -22,14 +23,14 @@ dependencies = [
 # Виртуальный проект: uv не собирает и не ставит сам пакет, только зависимости.
 package = false
 
-# torch берём из CPU-сборки PyTorch, остальные пакеты остаются с PyPI.
+# torch берём из CUDA-сборки PyTorch (cu134) под RTX 5080, остальные пакеты остаются с PyPI.
 [[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
+name = "pytorch-cu134"
+url = "https://download.pytorch.org/whl/cu134"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+torch = { index = "pytorch-cu134" }
 
 [dependency-groups]
 dev = [
