@@ -45,3 +45,66 @@ def build_messages(data: "CardSourceData", config: "PromptConfig") -> tuple[str,
     messages.append({"role": "user", "content": source_data_content})
 
     return messages, product_id
+
+
+import json
+import re
+
+
+def unwrap_markdown_json(text: str) -> tuple[str, bool]:
+    """Find JSON wrapped in markdown fences or stray prose and return it bare.
+
+    Returns (clean_text, anomaly_found). If no JSON is detected, the text is
+    returned unchanged and the flag is False.
+    """
+    stripped = text.strip()
+
+    # Case 1: fenced block ```json ... ``` (or plain ```)
+    fence = re.search(r"```(?:json)?\s*(.*?)\s*```", stripped, re.DOTALL)
+    if fence:
+        return fence.group(1).strip(), True
+
+    # Case 2: no fences, but the answer is prose around a JSON object/array
+    first = stripped.find("{")
+    last = stripped.rfind("}")
+    if first != -1 and last > first:
+        candidate = stripped[first : last + 1]
+        try:
+            json.loads(candidate)
+            return candidate, first > 0 or last < len(stripped) - 1
+        except json.JSONDecodeError:
+            pass
+
+    return stripped, False
+
+
+def strip_newlines(text: str) -> tuple[str, bool]:
+    """Collapse all newline characters to single spaces.
+
+    Returns (clean_text, anomaly_found). Sequences of whitespace around the
+    removed newline are squashed, so minified JSON stays minified.
+    """
+    cleaned = re.sub(r"\s*\n\s*", " ", text).strip()
+    return cleaned, ("\n" in text)
+
+
+def sanitize_generation(text: str, expect_json: bool = True) -> tuple[str, dict]:
+    """Run all anomaly checks and count them.
+
+    Returns (clean_text, stats) where stats holds one boolean/flag per check
+    plus a total, so anomaly rate can be tracked per generation batch.
+    """
+    stats = {"markdown_wrapped": False, "had_newlines": False, "invalid_json": False}
+
+    if expect_json:
+        text, stats["markdown_wrapped"] = unwrap_markdown_json(text)
+        text, stats["had_newlines"] = strip_newlines(text)
+        try:
+            json.loads(text)
+        except json.JSONDecodeError:
+            stats["invalid_json"] = True
+    else:
+        text, stats["had_newlines"] = strip_newlines(text)
+
+    stats["total"] = sum(v is True for v in stats.values())
+    return text, stats
