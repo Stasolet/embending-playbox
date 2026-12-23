@@ -1,4 +1,5 @@
 from typing import TypedDict
+
 from pydantic import BaseModel
 
 
@@ -27,6 +28,7 @@ class PromptConfig(TypedDict):
     requirements: str
     format: str
 
+
 class CardConstraints(BaseModel):
     min_symbols: int = 120
     max_symbols: int = 700
@@ -36,3 +38,21 @@ class CardConstraints(BaseModel):
     max_cons: int = 3
     min_tags: int = 3
     max_tags: int = 8
+
+
+class ModelInferenceParams(TypedDict):
+    reasoning_effor: str
+    extra_body: dict | None
+    top_p: float
+    top_k: int
+    max_tokens: int
+    model: str
+    temperature: float
+    stream_options: dict | None
+
+
+class UsageStats(BaseModel):
+    completion_tokens: int
+    prompt_tokens: int
+    total_tokens: int
+    cached_tokens: int

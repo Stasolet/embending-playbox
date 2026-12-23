@@ -1,8 +1,14 @@
-import re
-import asyncio, time
+import asyncio
 import json
+import re
+import time
+from collections.abc import AsyncIterator
 from copy import deepcopy
 from typing import TYPE_CHECKING
+
+from configs import UsageStats
+from openai.types import CompletionUsage
+from openai.types.chat import ChatCompletionChunk
 
 if TYPE_CHECKING:
     from .configs import CardSourceData, PromptConfig
@@ -45,10 +51,6 @@ def build_messages(data: "CardSourceData", config: "PromptConfig") -> tuple[str,
     messages.append({"role": "user", "content": source_data_content})
 
     return messages, product_id
-
-
-import json
-import re
 
 
 def unwrap_markdown_json(text: str) -> tuple[str, bool]:
@@ -108,3 +110,53 @@ def sanitize_generation(text: str, expect_json: bool = True) -> tuple[str, dict]
 
     stats["total"] = sum(v is True for v in stats.values())
     return text, stats
+
+
+async def parse_stream(stream: AsyncIterator[ChatCompletionChunk]):
+    output_content = []
+    reasoning_chunks = []
+    chunks = []
+
+    think_started = False
+    think_ended = False
+
+    stats = None
+    async for chunk in stream:
+        chunk: ChatCompletionChunk
+        chunks.append(chunk)
+        if not chunk.choices:
+            if chunk.usage:
+                usage: CompletionUsage = chunk.usage
+                stats = UsageStats(
+                    completion_tokens=usage.completion_tokens,
+                    prompt_tokens=usage.prompt_tokens,
+                    total_tokens=usage.total_tokens,
+                    cached_tokens=usage.prompt_tokens_details.cached_tokens,
+                )
+                print("\n=== USAGE ===")
+                print(stats.model_dump_json())
+            continue
+        delta = chunk.choices[0].delta
+        thinking = (
+            delta.model_extra.get("reasoning_content") if delta.model_extra else None
+        )
+        content = None
+        if thinking:
+            if not think_started:
+                print("=== THINKING ===", flush=True)
+                think_started = True
+            content = thinking
+            reasoning_chunks.append(chunk)
+        elif delta.content:
+            if not think_ended and think_started:
+                print("\n=== THINKING END ===", flush=True)
+                think_ended = True
+
+            content = delta.content
+            output_content.append(content)
+        if content:
+            print(content or "", end="", flush=True)
+
+    result = "".join(output_content)
+
+    return result, stats
