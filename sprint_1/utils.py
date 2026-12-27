@@ -113,6 +113,37 @@ def sanitize_generation(text: str) -> tuple[str, Anomalies]:
     return text, anomalies
 
 
+def check_card(card: Card, constraint: CardConstraints) -> Anomalies:
+    """Проверить card на нарушения constraint и вернуть словарь аномалий."""
+    anomalies: Anomalies = {}
+
+    pros_count = len(card.pros)
+    if pros_count < constraint.min_pros:
+        anomalies["too_few_pros"] = True
+    if pros_count > constraint.max_pros:
+        anomalies["too_many_pros"] = True
+
+    cons_count = len(card.cons)
+    if cons_count < constraint.min_cons:
+        anomalies["too_few_cons"] = True
+    if cons_count > constraint.max_cons:
+        anomalies["too_many_cons"] = True
+
+    tags_count = len(card.tags)
+    if tags_count < constraint.min_tags:
+        anomalies["too_few_tags"] = True
+    if tags_count > constraint.max_tags:
+        anomalies["too_many_tags"] = True
+
+    sentences = count_sentences(card.description)
+    if sentences < constraint.min_descr_sentences:
+        anomalies["too_few_descr_sentences"] = True
+    if sentences > constraint.max_descr_sentences:
+        anomalies["too_many_descr_sentences"] = True
+
+    return anomalies
+
+
 def build_card(data: str, constraint: CardConstraints) -> tuple[Card | None, Anomalies]:
     text, raw_stats = sanitize_generation(data)
     anomalies: Anomalies = {}
@@ -125,28 +156,48 @@ def build_card(data: str, constraint: CardConstraints) -> tuple[Card | None, Ano
     except ValidationError:
         return None, anomalies
 
-    if len(card.pros) < constraint.min_pros:
-        anomalies["too_few_pros"] = True
-    if len(card.pros) > constraint.max_pros:
-        anomalies["too_many_pros"] = True
-
-    if len(card.cons) < constraint.min_cons:
-        anomalies["too_few_cons"] = True
-    if len(card.cons) > constraint.max_cons:
-        anomalies["too_many_cons"] = True
-
-    if len(card.tags) < constraint.min_tags:
-        anomalies["too_few_tags"] = True
-    if len(card.tags) > constraint.max_tags:
-        anomalies["too_many_tags"] = True
-
-    sentences = count_sentences(card.description)
-    if sentences < constraint.min_descr_sentences:
-        anomalies["too_few_descr_sentences"] = True
-    if sentences > constraint.max_descr_sentences:
-        anomalies["too_many_descr_sentences"] = True
-
+    anomalies.update(check_card(card, constraint))
     return card, anomalies
+
+
+def _split_sentences(text: str) -> list[str]:
+    """Разделить текст на предложения по тому же правилу, что и count_sentences: конец предложения это [.!?], за которым не идёт цифра."""
+    sentences: list[str] = []
+    prev = 0
+    for m in re.finditer(r"[.!?]+(?!\d)", text):
+        part = text[prev : m.end()].strip()
+        if part:
+            sentences.append(part)
+        prev = m.end()
+    tail = text[prev:].strip()
+    if tail:
+        sentences.append(tail)
+    return sentences
+
+
+def sanitize_card(card: Card, constraint: CardConstraints) -> Card:
+    """Обрезать card до максимумов constraint и вернуть его.
+
+    Лишние pros, cons и tags отбрасываются. Если описание слишком длинное,
+    из него по одному выкидываются последние предложения, пока текст не
+    уложится в max_descr_sentences предложений и max_symbols символов; если
+    и одно предложение не влезает, остаётся как есть. Меняет card на месте.
+    """
+    card.pros = card.pros[: constraint.max_pros]
+    card.cons = card.cons[: constraint.max_cons]
+    card.tags = card.tags[: constraint.max_tags]
+
+    sentences = _split_sentences(card.description)
+    dropped = False
+    while (
+        len(sentences) > constraint.max_descr_sentences
+        or len(" ".join(sentences)) > constraint.max_symbols
+    ) and len(sentences) > 1:
+        sentences.pop()
+        dropped = True
+    if dropped:
+        card.description = " ".join(sentences)
+    return card
 
 
 async def parse_stream(stream: AsyncIterator[ChatCompletionChunk]):
