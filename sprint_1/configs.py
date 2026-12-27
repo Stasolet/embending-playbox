@@ -42,7 +42,7 @@ class CardConstraints(BaseModel):
     max_tags: int = 8
 
 
-class Anomalies(TypedDict):
+class Anomalies(TypedDict, total=False):
     invalid_json: bool
     had_newlines: bool
     markdown_wrapped: bool
@@ -56,7 +56,7 @@ class Anomalies(TypedDict):
     too_many_cons: bool
 
 
-class ModelInferenceParams(TypedDict):
+class ModelInferenceParams(TypedDict, total=False):
     reasoning_effort: str
     extra_body: dict
     top_p: float
@@ -73,3 +73,9 @@ class UsageStats(BaseModel):
     prompt_tokens: int
     total_tokens: int
     cached_tokens: int
+
+
+class Creds(BaseModel):
+    url: str
+    api_key: str | None = None
+    model: str

@@ -1,37 +1,35 @@
 import os
+from pathlib import Path
 
-__z_ai_key = os.environ.get("Z_AI_API_KEY", None)
-__ali_key = os.environ.get("ALIBABA_API_KEY", None)
+import yaml
 
-creds = {
-    "z.ai": {
-        "url": "https://api.z.ai/api/coding/paas/v4/",
-        "api_key": __z_ai_key,
-        "model": "glm-5.3-flash",
-    },
-    "podsos_mistral": {
-        "url": "http://podsos:8081/v1",
-        "api_key": "podsos",
-        "model": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
-    },
-    "podsos_lfm3-1.7b": {
-        "url": "http://podsos:8082/v1",
-        "api_key": "podsos",
-        "model": "lfm3-1.7b",
-    },
-    "podsos_qwen2.5-1.5b-instruct": {
-        "url": "http://podsos:8082/v1",
-        "api_key": "podsos",
-        "model": "qwen2.5-1.5b-instruct",
-    },
-    "ali_qwen_flash": {
-        "url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-        "api_key": __ali_key,
-        "model": "qwen3.8-flash",
-    },
-    "ali_deepseek": {
-        "url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-        "api_key": __ali_key,
-        "model": "deepseek-v4.1-flash",
-    },
-}
+from configs import Creds
+
+CREDS_FILE = Path(__file__).parent / "creds.yaml"
+
+_raw: dict = yaml.safe_load(CREDS_FILE.read_text(encoding="utf-8"))
+
+
+def _resolve_key(value: str | None) -> str | None:
+    """Раскрыть значение api_key: env:ИМЯ берёт из окружения, file:путь читает файл (абсолютный путь или от cwd исполняемого файла), иначе это литерал."""
+    if value is None:
+        return None
+    if value.startswith("env:"):
+        var = value[len("env:"):]
+        try:
+            return os.environ[var]
+        except KeyError:
+            raise ValueError(f"Переменная окружения {var} не задана") from None
+    if value.startswith("file:"):
+        path = Path(value[len("file:"):])
+        return path.read_text(encoding="utf-8").strip()
+    return value
+
+
+def resolve_creds(name: str) -> Creds:
+    """Возвращает креды модели по имени из creds.yaml с раскрытым api_key."""
+    if name not in _raw:
+        raise KeyError(f"Кредов '{name}' нет в {CREDS_FILE.name}; есть: {sorted(_raw)}")
+    data = dict(_raw[name])
+    data["api_key"] = _resolve_key(data["api_key"])
+    return Creds(**data)
