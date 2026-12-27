@@ -46,6 +46,7 @@ class Anomalies(TypedDict, total=False):
     invalid_json: bool
     had_newlines: bool
     markdown_wrapped: bool
+    has_chinese: bool
     too_few_descr_sentences: bool
     too_many_descr_sentences: bool
     too_few_pros: bool

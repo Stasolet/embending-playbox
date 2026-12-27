@@ -91,26 +91,32 @@ def strip_newlines(text: str) -> tuple[str, bool]:
     return cleaned, ("\n" in text)
 
 
-def sanitize_generation(text: str) -> tuple[str, Anomalies]:
-    """Run all anomaly checks and count them.
+def sanitize_generation(text: str) -> tuple[dict | None, Anomalies]:
+    """Run all anomaly checks on a model generation and parse its JSON.
 
-    Returns (clean_text, stats) where stats holds one boolean/flag per check
-    plus a total, so anomaly rate can be tracked per generation batch.
+    Returns (data, anomalies): data is the parsed dict or None when the text
+    is not valid JSON, anomalies holds one flag per check that fired.
     """
     anomalies = {
         "markdown_wrapped": False,
         "had_newlines": False,
         "invalid_json": False,
+        "has_chinese": False,
     }
 
     text, anomalies["markdown_wrapped"] = unwrap_markdown_json(text)
     text, anomalies["had_newlines"] = strip_newlines(text)
+
+    if re.search(r"[\u4e00-\u9fff]", text):
+        anomalies["has_chinese"] = True
+
     try:
-        json.loads(text)
+        data = json.loads(text)
     except json.JSONDecodeError:
+        data = None
         anomalies["invalid_json"] = True
 
-    return text, anomalies
+    return data, anomalies
 
 
 def check_card(card: Card, constraint: CardConstraints) -> Anomalies:
@@ -144,15 +150,87 @@ def check_card(card: Card, constraint: CardConstraints) -> Anomalies:
     return anomalies
 
 
-def build_card(data: str, constraint: CardConstraints) -> tuple[Card | None, Anomalies]:
-    text, raw_stats = sanitize_generation(data)
-    anomalies: Anomalies = {}
-    anomalies["markdown_wrapped"] = raw_stats["markdown_wrapped"]
-    anomalies["had_newlines"] = raw_stats["had_newlines"]
-    anomalies["invalid_json"] = raw_stats["invalid_json"]
+def anomaly_feedback(anomalies: Anomalies, constraint: CardConstraints) -> str:
+    """Собрать человекочитаемые причины из сработавших флагов аномалий.
+
+    Возвращает строку для промпта с фидбеком или пустую строку, если ни один флаг не сработал.
+    """
+    parts: list[str] = []
+    if anomalies.get("invalid_json"):
+        parts.append("предыдущий ответ не был валидным JSON")
+    if anomalies.get("has_chinese"):
+        parts.append("в ответе есть китайские иероглифы, отвечай только по-русски")
+    if anomalies.get("markdown_wrapped"):
+        parts.append("убери markdown-обёртку вокруг JSON")
+    if anomalies.get("had_newlines"):
+        parts.append("выдавай ответ одной строкой, без переводов строк")
+    if anomalies.get("too_few_pros"):
+        parts.append("в pros недостаточно элементов, добавь")
+    if anomalies.get("too_many_pros"):
+        parts.append("в pros слишком много элементов")
+    if anomalies.get("too_few_cons"):
+        parts.append("в cons недостаточно элементов, добавь")
+    if anomalies.get("too_many_cons"):
+        parts.append("в cons слишком много элементов")
+    if anomalies.get("too_few_tags"):
+        parts.append("в tags недостаточно элементов, добавь")
+    if anomalies.get("too_many_tags"):
+        parts.append("в tags слишком много элементов")
+    if anomalies.get("too_few_descr_sentences"):
+        parts.append("в description слишком мало предложений, добавь")
+    if anomalies.get("too_many_descr_sentences"):
+        parts.append("слишком много предложений в description")
+    return "; ".join(parts)
+
+
+# флаги, которые нельзя починить обрезкой и из-за которых нужна генерация.
+# markdown_wrapped и had_newlines в списке нет: их sanitize_generation чинит до разбора,
+# флаги остаются только в статистике.
+RETRY_FLAGS = frozenset(
+    {
+        "invalid_json",
+        "has_chinese",
+        "too_few_pros",
+        "too_few_cons",
+        "too_few_tags",
+        "too_few_descr_sentences",
+    }
+)
+
+# какое поле карты чинит каждый флаг дефицита
+FLAG_FIELD = {
+    "too_few_pros": "pros",
+    "too_few_cons": "cons",
+    "too_few_tags": "tags",
+    "too_few_descr_sentences": "description",
+}
+
+
+def usage_dict(response) -> dict | None:
+    """Достать потребление токенов из ответа API, если сервер его вернул."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return None
+    details = getattr(usage, "prompt_tokens_details", None)
+    cached = getattr(details, "cached_tokens", 0) if details is not None else 0
+    return {
+        "prompt_tokens": usage.prompt_tokens,
+        "completion_tokens": usage.completion_tokens,
+        "total_tokens": usage.total_tokens,
+        "cached_tokens": cached,
+    }
+
+
+def build_card(
+    text: str, product_id: str, constraint: CardConstraints
+) -> tuple[Card | None, Anomalies]:
+    data, anomalies = sanitize_generation(text)
+    if data is None:
+        return None, anomalies
+    data["product_id"] = product_id
 
     try:
-        card = Card.model_validate_json(text)
+        card = Card.model_validate(data)
     except ValidationError:
         return None, anomalies
 
