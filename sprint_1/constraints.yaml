@@ -1,0 +1,10 @@
+min_symbols: 120
+max_symbols: 700
+min_pros: 2
+max_pros: 5
+min_cons: 1
+max_cons: 3
+min_tags: 3
+max_tags: 8
+min_descr_sentences: 2
+max_descr_sentences: 5
