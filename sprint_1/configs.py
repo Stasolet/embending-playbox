@@ -32,6 +32,8 @@ class PromptConfig(TypedDict):
 class CardConstraints(BaseModel):
     min_symbols: int = 120
     max_symbols: int = 700
+    min_descr_sentences: int = 2
+    max_descr_sentences: int = 5
     min_pros: int = 2
     max_pros: int = 5
     min_cons: int = 1
@@ -40,15 +42,30 @@ class CardConstraints(BaseModel):
     max_tags: int = 8
 
 
+class Anomalies(TypedDict):
+    invalid_json: bool
+    had_newlines: bool
+    markdown_wrapped: bool
+    too_few_descr_sentences: bool
+    too_many_descr_sentences: bool
+    too_few_pros: bool
+    too_many_pros: bool
+    too_few_tags: bool
+    too_many_tags: bool
+    too_few_cons: bool
+    too_many_cons: bool
+
+
 class ModelInferenceParams(TypedDict):
-    reasoning_effor: str
-    extra_body: dict | None
+    reasoning_effort: str
+    extra_body: dict
     top_p: float
     top_k: int
     max_tokens: int
     model: str
     temperature: float
-    stream_options: dict | None
+    frequency_penalty: float
+    stream_options: dict
 
 
 class UsageStats(BaseModel):

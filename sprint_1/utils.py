@@ -6,9 +6,10 @@ from collections.abc import AsyncIterator
 from copy import deepcopy
 from typing import TYPE_CHECKING
 
-from configs import UsageStats
+from configs import Anomalies, Card, CardConstraints, UsageStats
 from openai.types import CompletionUsage
 from openai.types.chat import ChatCompletionChunk
+from pydantic import ValidationError
 
 if TYPE_CHECKING:
     from .configs import CardSourceData, PromptConfig
@@ -90,26 +91,62 @@ def strip_newlines(text: str) -> tuple[str, bool]:
     return cleaned, ("\n" in text)
 
 
-def sanitize_generation(text: str, expect_json: bool = True) -> tuple[str, dict]:
+def sanitize_generation(text: str) -> tuple[str, Anomalies]:
     """Run all anomaly checks and count them.
 
     Returns (clean_text, stats) where stats holds one boolean/flag per check
     plus a total, so anomaly rate can be tracked per generation batch.
     """
-    stats = {"markdown_wrapped": False, "had_newlines": False, "invalid_json": False}
+    anomalies = {
+        "markdown_wrapped": False,
+        "had_newlines": False,
+        "invalid_json": False,
+    }
 
-    if expect_json:
-        text, stats["markdown_wrapped"] = unwrap_markdown_json(text)
-        text, stats["had_newlines"] = strip_newlines(text)
-        try:
-            json.loads(text)
-        except json.JSONDecodeError:
-            stats["invalid_json"] = True
-    else:
-        text, stats["had_newlines"] = strip_newlines(text)
+    text, anomalies["markdown_wrapped"] = unwrap_markdown_json(text)
+    text, anomalies["had_newlines"] = strip_newlines(text)
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        anomalies["invalid_json"] = True
 
-    stats["total"] = sum(v is True for v in stats.values())
-    return text, stats
+    return text, anomalies
+
+
+def build_card(data: str, constraint: CardConstraints) -> tuple[Card | None, Anomalies]:
+    text, raw_stats = sanitize_generation(data)
+    anomalies: Anomalies = {}
+    anomalies["markdown_wrapped"] = raw_stats["markdown_wrapped"]
+    anomalies["had_newlines"] = raw_stats["had_newlines"]
+    anomalies["invalid_json"] = raw_stats["invalid_json"]
+
+    try:
+        card = Card.model_validate_json(text)
+    except ValidationError:
+        return None, anomalies
+
+    if len(card.pros) < constraint.min_pros:
+        anomalies["too_few_pros"] = True
+    if len(card.pros) > constraint.max_pros:
+        anomalies["too_many_pros"] = True
+
+    if len(card.cons) < constraint.min_cons:
+        anomalies["too_few_cons"] = True
+    if len(card.cons) > constraint.max_cons:
+        anomalies["too_many_cons"] = True
+
+    if len(card.tags) < constraint.min_tags:
+        anomalies["too_few_tags"] = True
+    if len(card.tags) > constraint.max_tags:
+        anomalies["too_many_tags"] = True
+
+    sentences = count_sentences(card.description)
+    if sentences < constraint.min_descr_sentences:
+        anomalies["too_few_descr_sentences"] = True
+    if sentences > constraint.max_descr_sentences:
+        anomalies["too_many_descr_sentences"] = True
+
+    return card, anomalies
 
 
 async def parse_stream(stream: AsyncIterator[ChatCompletionChunk]):
